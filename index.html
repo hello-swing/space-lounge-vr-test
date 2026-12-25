@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>【測試版】星際躺椅 · 土星環之中</title>
+<meta name="description" content="躺著飄在土星環裡，抓起、拋出、吸引身邊的冰岩。">
+<style>
+  html,body{margin:0;height:100%;background:#000;color:#dfe8f1;font:15px/1.65 "Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;overflow:hidden}
+  canvas{display:block;touch-action:none}
+  #ui{position:fixed;left:16px;top:16px;width:min(330px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box;padding:18px;border-radius:14px;background:rgba(10,13,18,.82);border:1px solid #2b323b}
+  h1{margin:0 0 4px;font-size:21px} p{margin:0 0 10px;color:#a9b4c0}
+  label{display:flex;align-items:center;gap:8px;margin:7px 0} label input[type=range]{flex:1;min-width:0}
+  button,select{font:inherit;color:inherit;background:#222a33;border:1px solid #3a4550;border-radius:9px;padding:9px 12px;cursor:pointer}
+  select{padding:3px 6px} #enterVR{width:100%;margin:10px 0;background:#e3c9a0;color:#1a140a;border:0;font-weight:700} #enterVR:disabled{opacity:.5;cursor:not-allowed}
+  #keys,#credit{font-size:12.5px;color:#98a4b1;border-top:1px solid #2b323b;padding-top:8px;margin-top:8px} #keys b{color:#dfe8f1} a{color:#e3c9a0}
+  #toggle{position:absolute;right:10px;top:10px;padding:0 9px;background:none;border:0;font-size:18px}
+  #ui.min{width:auto;padding:8px 42px 8px 14px} #ui.min>:not(#toggle):not(h1){display:none} #ui.min h1{font-size:14px;margin:0} #ui.min #toggle{top:4px}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="ui">
+  <button id="toggle" title="收合／展開" aria-label="收合／展開">–</button>
+  <h1>土星環之中</h1>
+  <p>躺著飄在星環裡。指向身邊的冰岩，抓起來、拋出去，或把周圍的吸過來。</p>
+  <button id="enterVR" disabled>檢查 VR 支援中…</button>
+  <label>躺姿傾角 <input id="recline" type="range" min="0" max="70" value="30"><span id="reclineVal">30°</span></label>
+  <label><input id="autoCal" type="checkbox" checked> 進入 VR 後 3 秒，以當下視線為正前方</label>
+  <label><input id="comfort" type="checkbox" checked> 舒適模式（轉向與飄移較慢）</label>
+  <label><input id="frame" type="checkbox"> 顯示座艙框（覺得暈時可打開）</label>
+  <label><input id="music" type="checkbox" checked> 背景音樂</label>
+  <label><input id="sfx" type="checkbox" checked> 碰撞聲</label>
+  <label>物件數量 <select id="quality"><option value="auto">自動</option><option value="0">最多</option><option value="1">中</option><option value="2">少</option></select></label>
+  <div id="keys">
+    <b>手把</b>：扳機抓取與拋出 · 側握鍵吸過來 · 左搖桿轉向 · 右搖桿前後調飄移快慢 · A／X 對準視線 · B／Y 顯示格數 · 按下搖桿開關座艙框<br>
+    <b>徒手</b>：捏合抓取 · 握拳吸過來 · 雙手同時捏住空白處 1.5 秒對準視線<br>
+    <b>電腦</b>：拖曳冰岩抓取 · 拖曳空白處環顧 · 滾輪調遠近 · 按住 E 吸過來 · A/D/Q/Z 轉向 · W/S 飄移快慢 · R 對準 · F 格數 · G 關閉背景圖 · H 座艙框
+  </div>
+  <div id="credit">土星與星環貼圖：<a href="https://www.solarsystemscope.com/textures/">Solar System Scope</a>（<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>，經縮放）。星空：<a href="https://science.nasa.gov/svs/deep-star-maps-2020/">NASA/Goddard Space Flight Center Scientific Visualization Studio</a>，Gaia DR2: ESA/Gaia/DPAC，經調色與重新投影。</div>
+</div>
+<script type="module" src="main.js?v=7"></script>
+</body>
+</html>
