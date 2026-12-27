@@ -29,6 +29,13 @@ export class Sound {
     }
     this.M = { master, delay, osc, nextChord: t + .5, nextBell: t + 9, chord: 0 };
   }
+  // 高速時的低沉風聲：很輕，只用來感覺「正在移動」
+  speed(e) {
+    const ctx = this.ctx; if (!ctx) return;
+    if (!this.air) { const len = ctx.sampleRate * 4, b = ctx.createBuffer(1, len, ctx.sampleRate), d = b.getChannelData(0); let y = 0; for (let i = 0; i < len; i++) { y = y * .985 + (Math.random() * 2 - 1) * .05; d[i] = y * Math.min(1, i / 9000, (len - i) / 9000) ; }
+      const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = b; s.loop = true; f.type = 'lowpass'; f.frequency.value = 160; g.gain.value = 0; s.connect(f).connect(g).connect(this.rev); s.start(); this.air = { f, g }; }
+    this.air.g.gain.setTargetAtTime(.22 * e, ctx.currentTime, .5); this.air.f.frequency.setTargetAtTime(160 + 320 * e, ctx.currentTime, .5);
+  }
   tick() {
     const M = this.M, ctx = this.ctx; if (!M) return; const now = ctx.currentTime, D = 18;
     if (M.nextChord < now - 5) M.nextChord = now + .2; if (M.nextBell < now - 5) M.nextBell = now + 2;
@@ -46,14 +53,16 @@ export class Sound {
     for (const [k, a] of [[1, 1], [2.76, .25], [5.4, .08]]) { const o = ctx.createOscillator(), v = ctx.createGain(); o.frequency.value = hz(m) * k; v.gain.value = a; o.connect(v).connect(g); o.start(t); o.stop(t + 5.1); }
   }
   // pos：世界座標；size：公尺；rel：相對速度
-  hit(pos, size, rel, scale = 1) {
+  // mine：是不是使用者造成的。自然發生的碰撞聲很輕、慢慢浮現，也沒有撞擊的雜音
+  hit(pos, size, rel, mine = true) {
+    const scale = mine ? .7 : .28, rise = mine ? .006 : .12;
     const ctx = this.ctx; if (!ctx || ctx.state !== 'running') return; const t = ctx.currentTime; if (t - this.last < .05) return; this.last = t; this.hits++;
     const ch = CHORDS[this.cur], note = ch[1 + Math.floor(Math.random() * (ch.length - 1))] + (size < .15 ? 24 : size < .5 ? 12 : size < 1.2 ? 0 : -12);
-    const vol = clamp(rel / 2.5, .08, 1) * (size < .15 ? .10 : .16) * scale, dur = clamp(.6 + size * 1.6, .6, 3.5);
+    const vol = clamp(rel / 2.5, .08, 1) * (size < .15 ? .10 : .16) * scale, dur = clamp(.9 + size * 1.6, .9, 3.5);
     const P = ctx.createPanner(); P.panningModel = 'HRTF'; P.distanceModel = 'inverse'; P.refDistance = 2.5; P.rolloffFactor = .8; P.positionX.value = pos.x; P.positionY.value = pos.y; P.positionZ.value = pos.z;
     const send = ctx.createGain(); send.gain.value = .5; P.connect(this.out); P.connect(send).connect(this.rev);
-    for (const [k, a, d] of [[1, 1, 1], [2.32, .45, .6], [4.25, .22, .35], [6.63, .1, .2]]) { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = hz(note) * k; g.gain.setValueAtTime(vol * a, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur * d); o.connect(g).connect(P); o.start(t); o.stop(t + dur * d + .02); }
-    const n = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), ng = ctx.createGain(); n.buffer = this.noise; bp.type = 'bandpass'; bp.frequency.value = clamp(2600 / (.4 + size), 300, 5200); bp.Q.value = .8; ng.gain.value = vol * 1.2; n.connect(bp).connect(ng).connect(P); n.start(t);
+    for (const [k, a, d] of [[1, 1, 1], [2.32, .45, .6], [4.25, .22, .35], [6.63, .1, .2]]) { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = hz(note) * k; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol * a, t + rise); g.gain.exponentialRampToValueAtTime(.0001, t + dur * d); o.connect(g).connect(P); o.start(t); o.stop(t + dur * d + .02); }
+    const n = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), ng = ctx.createGain(); n.buffer = this.noise; bp.type = 'bandpass'; bp.frequency.value = clamp(2600 / (.4 + size), 300, 5200); bp.Q.value = .8; ng.gain.value = mine ? vol * .5 : 0; n.connect(bp).connect(ng).connect(P); n.start(t);
     setTimeout(() => { P.disconnect(); send.disconnect(); }, (dur + .3) * 1000);
   }
   listener(m) { const ctx = this.ctx; if (!ctx) return; const L = ctx.listener, e = m.elements; if (!L.positionX) return; const s = (p, v) => p.setTargetAtTime(v, ctx.currentTime, .02); s(L.positionX, e[12]); s(L.positionY, e[13]); s(L.positionZ, e[14]); s(L.forwardX, -e[8]); s(L.forwardY, -e[9]); s(L.forwardZ, -e[10]); s(L.upX, e[4]); s(L.upY, e[5]); s(L.upZ, e[6]); }
