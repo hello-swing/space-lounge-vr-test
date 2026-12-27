@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Sound } from './audio.js?v=15';
-import { PLANETS, createPlanets } from './planets.js?v=19';
+import { PLANETS, createPlanets } from './planets.js?v=22';
 
 function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
 const V3 = THREE.Vector3, deg = THREE.MathUtils.degToRad, clamp = THREE.MathUtils.clamp, $ = id => document.getElementById(id);
-const ui = Object.fromEntries(['recline', 'reclineVal', 'autoCal', 'comfort', 'frame', 'music', 'quality', 'enterVR'].map(k => [k, $(k)]));
+const ui = Object.fromEntries(['autoCal', 'comfort', 'music', 'quality', 'enterVR', 'near'].map(k => [k, $(k)]));
 
 // ---------- 基本 ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -32,7 +32,7 @@ const G = {   // 共用 uniform
   uSun: { value: SUN }, uSat: { value: SAT.clone().normalize() }, uIce: { value: iceTex }, uInv: { value: new THREE.Matrix4() },
   uTime: { value: 0 }, uTravel: { value: new V3() }, uLift: { value: 0 }, uGlow: { value: 1 }, uTh: { value: 0 }, uCalm: { value: 1 },
   uPC: { value: SAT.clone() }, uPR: { value: SAT_R }, uShow: { value: 1 }, uC1: { value: new V3() }, uC2: { value: new V3() }, uC3: { value: new V3() }, uSss: { value: new V3() }, uPl: { value: new V3() }, uHz: { value: new V3() }, uDustC: { value: new V3() }, uGloss: { value: 1 },
-  uPix: { value: 1000 }
+  uPix: { value: 1000 }, uSunL: { value: new V3() }, uCamL: { value: new V3() }, uSp: { value: 0 }
 };
 const OUT = `
 #include <tonemapping_fragment>
@@ -108,9 +108,9 @@ function instanced(geo, n, dynamic) {
 const RP = `const float RI=1.236, RO=2.327; vec4 ringAt(sampler2D t, float r){ float u=(r-RI)/(RO-RI); return (u<0.||u>1.)?vec4(0.):texture2D(t,vec2(u,.5)); }`;
 const saturn = new THREE.Mesh(new THREE.SphereGeometry(1, 112, 56), new THREE.ShaderMaterial({ uniforms: { ...G, map: { value: satTex }, rt: { value: ringTex } },
   vertexShader: `uniform mat4 uInv; varying vec3 vL,vC; varying vec2 vU; void main(){ vL=vec3(position.x,position.y*.902,position.z); vU=uv; vC=(uInv*vec4(cameraPosition,1.)).xyz; gl_Position=projectionMatrix*modelViewMatrix*vec4(vL,1.); }`,
-  fragmentShader: `uniform vec3 uSun; uniform float uTh; uniform sampler2D map,rt; varying vec3 vL,vC; varying vec2 vU; ${RP}
-  void main(){ vec3 n=normalize(vec3(vL.x,vL.y/(.902*.902),vL.z)), V=normalize(vC-(vL*${SAT_R}.+vec3(${SAT.x}.,${SAT.y}.,${SAT.z}.)));
-    float nl=dot(n,uSun), nv=max(dot(n,V),0.); vec3 c=texture2D(map,vec2(vU.x+uTh,vU.y)).rgb;
+  fragmentShader: `uniform vec3 uSunL,uCamL; uniform float uTh,uSp; uniform sampler2D map,rt; varying vec3 vL,vC; varying vec2 vU; ${RP}
+  void main(){ vec3 uSun=uSunL, n=normalize(vec3(vL.x,vL.y/(.902*.902),vL.z)), V=normalize(uCamL-vL);
+    float nl=dot(n,uSun), nv=max(dot(n,V),0.); vec3 c=texture2D(map,vec2(vU.x+uTh-uSp,vU.y)).rgb;
     float t=-vL.y/uSun.y, sh=1.; if(t>0.){ vec3 q=vL+uSun*t; sh=1.-ringAt(rt,length(q.xz)).a*.85; }      // 星環投在土星上的影子
     float lit=smoothstep(-.06,.10,nl)*(.12+.88*max(nl,0.));
     vec3 col=c*lit*sh*1.02*mix(vec3(1.),vec3(1.,.78,.55),1.-smoothstep(0.,.35,nl));
@@ -122,9 +122,9 @@ const sunObj = {}; saturn.position.copy(SAT); saturn.scale.setScalar(SAT_R); sat
 
 const sheet = new THREE.Mesh(new THREE.RingGeometry(SAT_R * 1.236, SAT_R * 2.327, 256, 8).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ uniforms: { ...G, rt: { value: ringTex } }, side: THREE.DoubleSide, transparent: true, depthWrite: false,
   vertexShader: `varying vec3 vL; void main(){ vL=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-  fragmentShader: `uniform vec3 uSun; uniform sampler2D rt; varying vec3 vL; ${RP}
+  fragmentShader: `uniform vec3 uSunL; uniform sampler2D rt; varying vec3 vL; ${RP}
   float h1(float n){ return fract(sin(n*12.9898)*43758.5453); } float n1(float x){ float i=floor(x),f=fract(x); f=f*f*(3.-2.*f); return mix(h1(i),h1(i+1.),f)-.5; }
-  void main(){ float r=length(vL.xz)/${SAT_R}.; vec4 c=ringAt(rt,r); vec3 P=vL+vec3(${SAT.x}.,${SAT.y}.,${SAT.z}.); float d=length(P);
+  void main(){ float r=length(vL.xz)/${SAT_R}.; vec4 c=ringAt(rt,r); vec3 uSun=uSunL;
     float fw=fwidth(r), k=0., A=.5; for(float q=180.;q<9000.;q*=2.6){ k+=A*n1(r*q+q)*(1.-smoothstep(.25,.8,fw*q)); A*=.72; }   // 近看才分得出的細環，只沿半徑方向變化
     float a=c.a*clamp(1.+k*.55,0.,1.25);
     float t=dot(-vL,uSun); float s=length(vL+uSun*t); float sh=t>0.?smoothstep(${SAT_R * .93}.,${SAT_R * .99}.,s):1.;   // 土星投在星環上的影子
@@ -139,9 +139,17 @@ const station = (() => {   // 地球：遠處同軌道的太空站（簡化模�
   cyl(2.1, 13, 0, -.8, 3, 'z'); cyl(2.1, 9, 0, -.8, -9, 'z'); cyl(2, 11, 0, -.8, 11, 'z'); cyl(2, 8, 5.4, -.8, 9, 'x'); cyl(2, 9, -5.8, -.8, 9, 'x'); cyl(1.4, 6, 0, -4.2, 1, 'y'); const l = new THREE.DirectionalLight(0xfff4e0, 3.2), a = new THREE.HemisphereLight(0xdfe6f2, 0x9fb2d0, .9); ring.add(l, l.target, a); g.userData = { l, a }; g.position.set(255, 62, -470); g.rotation.set(.35, .7, .12); g.traverse(o => o.frustumCulled = false); ring.add(g); return g;
 })();
 const crag = [0, 1].map(k => { const m = new THREE.Mesh(instanced(rockGeo(16, 700 + k * 9), 1, true), rockMat(false, 1, .22)); m.frustumCulled = false; m.renderOrder = 1; ring.add(m); return m; });   // 火星：火衛一、火衛二
+// ---------- 遠近：星球放在同一方向上，用等比例縮小呈現距離（看起來與真的退遠相同） ----------
+const NEAR_MIN = 1 / 9, saved = +(() => { try { return localStorage.getItem('lounge-near'); } catch { return 0; } })(); let near = saved >= NEAR_MIN && saved <= 1 ? saved : .5, nearS = near, nearT = 0;
+const satQ = new THREE.Quaternion(), satQi = new THREE.Quaternion(), farE = () => 1 - (1 - Math.log(nearS) / Math.log(NEAR_MIN)) ** 2;
+function place(p) { const e = farE(), a = deg(p.az + (p.far[0] - p.az) * e), l = deg(p.el + (p.far[1] - p.el) * e); p.Cv.set(-Math.sin(a) * Math.cos(l), Math.sin(l), -Math.cos(a) * Math.cos(l)).multiplyScalar(2100); }
+function setNear(v, quiet) { const old = near; near = clamp(v, NEAR_MIN, 1); if (near === old) return; ui.near.value = Math.round(100 * (1 - Math.log(near) / Math.log(NEAR_MIN))); nearT = 1; if (!quiet && performance.now() > nearSay) { nearSay = performance.now() + 160; say(near === 1 ? '已經最近' : near === NEAR_MIN ? '已經最遠' : `距離 ${(ORBIT / (here.R * near)).toFixed(1)} 個${here.name}半徑`, 1.4, -1); } }
+let nearSay = 0; function tickNear(dt) { nearS += (near - nearS) * (1 - Math.exp(-dt * 5)); if (nearT > 0 && (nearT -= dt) <= 0) try { localStorage.setItem('lounge-near', near); } catch {} }
+ui.near.value = Math.round(100 * (1 - Math.log(near) / Math.log(NEAR_MIN))); ui.near.oninput = () => setNear(Math.pow(NEAR_MIN, 1 - ui.near.value / 100)); ui.near.onchange = () => ui.near.blur();
+
 function dress(p) {   // 換上某顆星球的物件、顏色與光
   here = p; const id = p.id; for (const [u, k] of [['uC1', 'c1'], ['uC2', 'c2'], ['uC3', 'c3'], ['uSss', 'sss'], ['uPl', 'pl'], ['uHz', 'hz'], ['uDustC', 'dust']]) if (p[k]) G[u].value.copy(p[k]);
-  G.uGloss.value = p.gloss ?? 1; G.uPC.value.copy(p.C); G.uSat.value.copy(p.C).normalize(); theta = p.th0 || 0;
+  G.uGloss.value = p.gloss ?? 1; place(p); G.uPC.value.copy(p.Cv); G.uSat.value.copy(p.Cv).normalize(); theta = p.th0 || 0; spinA = 0;
   station.visible = !!p.station; crag.forEach(m => m.visible = !!p.rocks); sunObj.u.uD.value = Math.max(.11, p.sun); sunObj.u.uK.value = p.glare; planets.load(p); setLevel(level); $('where').textContent = p.name; $('fact').textContent = p.fact; document.querySelectorAll('#planets button').forEach(b => b.classList.toggle('on', b.dataset.p === id));
 }
 
@@ -185,16 +193,14 @@ function tickSky(frame) {
   const layerOn = !!cube?.drawn; sky.visible = showSky && !layerOn; renderer.setClearAlpha(layerOn ? 0 : 1);
 }
 
-// ---------- 座艙框（預設隱藏） ----------
-const frame = new THREE.Group(); { const m = new THREE.MeshBasicMaterial({ color: 0x15181c }), a = new THREE.Mesh(new THREE.TorusGeometry(1, .02, 8, 64, Math.PI), m), b = new THREE.Mesh(new THREE.TorusGeometry(.9, .026, 8, 80), m); a.position.set(0, -.45, -.8); b.rotation.x = Math.PI / 2; b.position.y = -.5; frame.add(a, b); frame.visible = false; rig.add(frame); }
-ui.frame.onchange = () => frame.visible = ui.frame.checked;
 
 // ---------- 文字提示與格數 ----------
 function panel(w, h, pw, ph) { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const m = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, toneMapped: false })); m.renderOrder = 20; m.visible = false; camera.add(m);
   return { m, draw(lines, size) { const g = c.getContext('2d'); g.clearRect(0, 0, w, h); g.fillStyle = 'rgba(8,11,15,.8)'; g.beginPath(); g.roundRect(4, 4, w - 8, h - 8, 28); g.fill(); g.fillStyle = '#f0e6d6'; const F = s => g.font = `600 ${s}px "Noto Sans TC","Microsoft JhengHei",sans-serif`; F(size); F(Math.floor(size * Math.min(1, (w - 70) / Math.max(...lines.map(l => g.measureText(l).width))))); g.textAlign = 'center'; g.textBaseline = 'middle'; lines.forEach((l, i) => g.fillText(l, w / 2, h * (i + .5) / lines.length + 3)); t.needsUpdate = true; } }; }
-const toast = panel(1024, 150, .52, .076), stat = panel(900, 260, .36, .104), info = panel(1024, 230, .52, .117); info.m.position.set(0, .10, -1); toast.m.position.set(0, -.06, -1); stat.m.position.set(0, -.27, -1); let toastEnd = 0, infoEnd = 0;
-function tell(p) { info.draw([p.name, p.fact], 62); info.m.visible = true; infoEnd = performance.now() + 6500; }
-function say(s, sec = 2.2) { toast.draw([s], 58); toast.m.visible = true; toastEnd = performance.now() + sec * 1000; }
+const toast = panel(1024, 150, .46, .067), stat = panel(900, 260, .36, .104); toast.m.position.set(0, -.36, -1); stat.m.position.set(0, -.27, -1); let toastEnd = 0; const msg = { s: '', end: 0 };
+// 提示：選單開著就寫在左手選單上；沒開才在視野下緣短暫顯示。電腦版寫在網頁底部。how：1 = 一定要看到，-1 = 只寫在選單
+function say(s, sec = 2.2, how = 0) { msg.s = s; msg.end = performance.now() + sec * 1000; const x = renderer.xr.isPresenting; $('msg').textContent = x ? '' : s; if (x && (how > 0 || (how === 0 && !menu.shown))) { toast.draw([s], 58); toast.m.visible = true; toastEnd = msg.end; } }
+const tell = p => say(p.name + '：' + p.fact, 7);
 
 // ---------- 畫質：先減遠方，再減中距離，最後才降邊緣解析度 ----------
 let level = 0; const LV = [[1, 1, .25], [.65, .8, .5], [.35, .5, .9]];
@@ -203,28 +209,29 @@ ui.quality.onchange = () => setLevel(ui.quality.value === 'auto' ? 0 : +ui.quali
 
 // ---------- 躺姿校正 ----------
 let calibrated = false, calAt = 0, lastCount = 0; const look = { yaw: 0, pitch: 0 };
-function applyRecline() { ui.reclineVal.textContent = ui.recline.value + '°'; if (!calibrated) { rig.rotation.set(deg(+ui.recline.value), 0, 0, 'YXZ'); look.pitch = rig.rotation.x; } }
-ui.recline.oninput = applyRecline; applyRecline();
+function applyRecline() { if (!calibrated) { rig.rotation.set(0, 0, 0, 'YXZ'); look.pitch = 0; } }
+applyRecline();
 function recenter() {
-  if (!renderer.xr.isPresenting) { look.yaw = 0; look.pitch = rig.rotation.x; shipYaw = shipPitch = 0; say('視角已重設'); return; }
+  if (!renderer.xr.isPresenting) { look.yaw = 0; look.pitch = 0; shipYaw = shipPitch = 0; say('視角已重設'); return; }
   const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ'), p = clamp(e.x, deg(-20), deg(80)); rig.position.copy(camera.position); rig.rotation.set(p, e.y, 0, 'YXZ'); calibrated = true; shipYaw = shipPitch = 0;
-  ui.recline.value = Math.round(THREE.MathUtils.radToDeg(p)); ui.reclineVal.textContent = ui.recline.value + '°'; say(`已對準視線（仰角 ${ui.recline.value}°）`);
+  say('已對準視線', 2, 1);
 }
 
 // ---------- 手：手把、徒手、滑鼠共用 ----------
 const sound = new Sound(); ui.music.onchange = () => { if (ui.music.checked) sound.start(true); else sound.music(false); };
 const rayGeo = new THREE.BufferGeometry().setFromPoints([new V3(0, 0, -.04), new V3(0, 0, -1)]); rayGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array([.55, .8, 1, 0, 0, 0]), 3));
 class Hand {
-  constructor(id) { this.id = id; this.p = new V3(); this.d = new V3(0, 0, -1); this.q = new THREE.Quaternion(); this.pv = new V3(); this.lp = null; this.i = -1; this.hover = -1; this.dist = 0; this.rel = new THREE.Quaternion(); this.lq = new THREE.Quaternion(); this.trig = false; this.pull = false; this.on = false; this.src = null; this.ray = null; this.pullHum = 0; this.orb = 0; this.mini = this.carry = -1; }
-  grab() { this.trig = true; if (this.orb) { BTN[this.orb - 1].act(); this.buzz(.5, 60); return; } if (this.mini >= 0) { this.carry = this.mini; this.carryT = 0; this.carryR = null; this.buzz(.4, 40); return; } }
-  drop() { this.trig = false; if (this.carry >= 0) { const c = this.carry; this.carry = -1; if (this === mouse) goTo(PLANETS[c]); else say('抓住小星球，往自己拉近就出發', 3); } }
+  constructor(id) { this.id = id; this.p = new V3(); this.d = new V3(0, 0, -1); this.q = new THREE.Quaternion(); this.trig = false; this.pull = false; this.on = false; this.src = null; this.ray = null; this.btn = null; this.onMenu = false; this.palm = 0; this.wrist = new V3(); }
+  get side() { return this.src?.handedness; }
+  grab() { this.trig = true; this.onMenu = !!this.over; if (this.btn && !this.btn.hold) { this.buzz(.5, 50); this.btn.act(); } }
+  drop() { this.trig = this.onMenu = false; }
   buzz(v, ms) { this.src?.gamepad?.hapticActuators?.[0]?.pulse?.(clamp(v, 0, 1), ms); }
 }
-const hands = [new Hand(0), new Hand(1), new Hand(2)], mouse = hands[2];
+const hands = [new Hand(0), new Hand(1)];
 const ctrlMat = new THREE.MeshBasicMaterial({ color: 0x5b6875 });
 [0, 1].forEach(k => {
   const c = renderer.xr.getController(k), h = hands[k]; scene.add(c); h.obj = c;
-  h.ray = new THREE.Line(rayGeo, new THREE.LineBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false })); h.ray.renderOrder = 9; c.add(h.ray);
+  h.ray = new THREE.Line(rayGeo, new THREE.LineBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false })); h.ray.renderOrder = 13; h.ray.visible = false; c.add(h.ray);
   h.body = new THREE.Mesh(new THREE.CapsuleGeometry(.014, .07, 4, 10).rotateX(Math.PI / 2), ctrlMat); h.body.position.z = .04; c.add(h.body);
   h.joints = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), ctrlMat, 25); h.joints.visible = false; h.joints.frustumCulled = false; scene.add(h.joints);
   c.addEventListener('connected', e => { h.src = e.data; h.on = true; h.lp = null; }); c.addEventListener('disconnected', () => { h.drop(); h.on = h.pull = false; h.src = null; h.joints.visible = false; });
@@ -235,61 +242,45 @@ const M4 = new THREE.Matrix4(), M4b = new THREE.Matrix4(), T1 = new V3(), T2 = n
 function bareHand(h, fr) {
   const H = h.src?.hand; h.joints.visible = !!H; h.body.visible = !H; if (!H || !fr) return; const ref = renderer.xr.getReferenceSpace(), P = {};
   JN.forEach((n, i) => { const j = H.get(n), pose = j && fr.getJointPose(j, ref); if (pose) { const o = pose.transform.position; P[n] = o; M4.makeTranslation(o.x, o.y, o.z).scale(S1.setScalar((pose.radius || .008) * .9)); } else M4.makeScale(0, 0, 0); h.joints.setMatrixAt(i, M4); }); h.joints.instanceMatrix.needsUpdate = true;
-  const w = P.wrist; if (!w) { h.pull = false; return; } const dist = n => P[n] ? Math.hypot(P[n].x - w.x, P[n].y - w.y, P[n].z - w.z) : 1; const f = (dist('middle-finger-tip') + dist('ring-finger-tip') + dist('pinky-finger-tip')) / 3; h.pull = h.i < 0 && (h.pull ? f < .105 : f < .088);
+  const w = P.wrist; if (!w) { h.pull = false; h.palm = 0; return; }
+  h.wrist.set(w.x, w.y, w.z); const ia = P['index-finger-phalanx-proximal'], pb = P['pinky-finger-phalanx-proximal']; if (ia && pb) { T1.set(pb.x - w.x, pb.y - w.y, pb.z - w.z).cross(T2.set(ia.x - w.x, ia.y - w.y, ia.z - w.z)).normalize(); h.palm = T1.dot(camera.getWorldPosition(T2).sub(h.wrist).normalize()); }   // 左手掌心有多朝向臉
+  const dist = n => P[n] ? Math.hypot(P[n].x - w.x, P[n].y - w.y, P[n].z - w.z) : 1; const f = (dist('middle-finger-tip') + dist('ring-finger-tip') + dist('pinky-finger-tip')) / 3; h.pull = h.i < 0 && (h.pull ? f < .105 : f < .088);
 }
 
 // 電腦操作
-const keys = new Set(), ptr = new THREE.Vector2(0, 0), rc = new THREE.Raycaster(); let dragging = null, ptrIn = false;
-const cv = renderer.domElement; const setPtr = e => { ptr.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); ptrIn = true; };
-cv.addEventListener('pointerdown', e => { sound.start(ui.music.checked); setPtr(e); cv.setPointerCapture(e.pointerId); aimMouse(); pickFor(mouse); if (mouse.orb || mouse.mini >= 0) mouse.grab(); else dragging = { x: e.clientX, y: e.clientY }; });
-cv.addEventListener('pointermove', e => { setPtr(e); if (dragging) { look.yaw += (e.clientX - dragging.x) * .003; look.pitch = clamp(look.pitch + (e.clientY - dragging.y) * .003, -1.5, 1.5); dragging = { x: e.clientX, y: e.clientY }; } });
-const up = () => { mouse.drop(); dragging = null; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', () => ptrIn = false);
-addEventListener('keydown', e => { if (/SELECT|INPUT/.test(e.target.tagName) && e.target.type !== 'checkbox') return; if (e.repeat) return; keys.add(e.code); if (e.code === 'KeyP') toggleDock(); if (/^Digit[1-9]$/.test(e.code)) goTo(PLANETS[+e.code[5] - 1]); if (e.code === 'KeyR') recenter(); if (e.code === 'Space') { e.preventDefault(); setGear(!fast); } if (e.code === 'KeyW') setGear(true); if (e.code === 'KeyS') setGear(false); if (e.code === 'KeyF') toggleStat(); if (e.code === 'KeyG') { showSky = !showSky; say(showSky ? '背景圖：開' : '背景圖：關'); } if (e.code === 'KeyH') toggleFrame(); });
+const keys = new Set(); let dragging = null;
+const cv = renderer.domElement;
+cv.addEventListener('pointerdown', e => { sound.start(ui.music.checked); cv.setPointerCapture(e.pointerId); dragging = { x: e.clientX, y: e.clientY }; });
+cv.addEventListener('pointermove', e => { if (dragging) { look.yaw += (e.clientX - dragging.x) * .003; look.pitch = clamp(look.pitch + (e.clientY - dragging.y) * .003, -1.5, 1.5); dragging = { x: e.clientX, y: e.clientY }; } });
+cv.addEventListener('wheel', e => { e.preventDefault(); setNear(near * Math.exp(-clamp(e.deltaY, -120, 120) * .0016)); }, { passive: false });
+const up = () => { dragging = null; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+addEventListener('keydown', e => { if (/SELECT|INPUT/.test(e.target.tagName) && e.target.type !== 'checkbox') return; if (e.repeat) return; keys.add(e.code); if (e.code === 'KeyT') setSpin((spin + 1) % SPIN.length); if (/^Digit[0-9]$/.test(e.code)) goTo(e.code === 'Digit0' ? PLANETS.find(p => p.id === 'moon') : PLANETS.filter(p => p.id !== 'moon')[+e.code[5] - 1]); if (e.code === 'KeyR') recenter(); if (e.code === 'Space') { e.preventDefault(); setGear(!fast); } if (e.code === 'KeyF') toggleStat(); if (e.code === 'KeyG') { showSky = !showSky; say(showSky ? '背景圖：開' : '背景圖：關'); } });
 addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { keys.clear(); up(); });
-function toggleStat() { stat.m.visible = !stat.m.visible; } function toggleFrame() { ui.frame.checked = !ui.frame.checked; frame.visible = ui.frame.checked; }
-function aimMouse() { rc.setFromCamera(ptr, camera); mouse.p.copy(rc.ray.origin).applyMatrix4(G.uInv.value); mouse.d.copy(rc.ray.direction).transformDirection(G.uInv.value); camera.getWorldQuaternion(mouse.q).premultiply(ringQInv); }
-const pickFor = h => {
-  h.orb = 0; h.mini = -1; if (h.carry >= 0) return; let best = .062;
-  { const near = o => { o.getWorldPosition(T2).applyMatrix4(G.uInv.value).sub(h.p); return T2.length() < .07 ? 0 : T2.angleTo(h.d); };
-    BTN.forEach((b, i) => { const a = near(b.o); if (a < best) { best = a; h.orb = i + 1; } }); if (dockOn) planets.minis.forEach((m, i) => { const a = near(m); if (a < best) { best = a; h.orb = 0; h.mini = i; } }); }
-};
+function toggleStat() { stat.m.visible = !stat.m.visible; }
 
 // ---------- 慢速／高速 ----------
 let trip = null, tripA = 0, zoom = 1, fast = false, gear = 0, speed = SLOW, theta = 0, shade = 1;
 function setGear(f) { if (f === fast || trip) return; fast = f; say(f ? `高速：繞著${here.name}飛行` : '慢速：靜靜漂浮'); drawGear(); }
-// 膝前的速度球：指著它扣扳機、捏合或點一下就切換
-const orb = new THREE.Mesh(new THREE.TorusGeometry(.021, .0022, 10, 48), new THREE.MeshBasicMaterial({ color: 0xffc98a, transparent: true, opacity: .75, depthWrite: false, toneMapped: false })); orb.position.set(.13, -.44, -.77); orb.rotation.x = -.45; orb.renderOrder = 10; rig.add(orb);
-const orbTex = (() => { const c = document.createElement('canvas'); c.width = 512; c.height = 96; return new THREE.CanvasTexture(c); })(), orbLab = new THREE.Mesh(new THREE.PlaneGeometry(.24, .045), new THREE.MeshBasicMaterial({ map: orbTex, transparent: true, depthWrite: false, toneMapped: false })); orbLab.position.set(0, -.055, 0); orbLab.renderOrder = 10; orb.add(orbLab);
-const orbDot = new THREE.Mesh(new THREE.SphereGeometry(.0085, 16, 12), orb.material); orbDot.renderOrder = 10; orb.add(orbDot);
-function drawGear() { const g = orbTex.image.getContext('2d'); g.clearRect(0, 0, 512, 96); g.font = '600 46px "Noto Sans TC","Microsoft JhengHei",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#f3dcbc'; g.fillText(fast ? '高速 · 點我放慢' : '慢速 · 點我加速', 256, 50); orbTex.colorSpace = THREE.SRGBColorSpace; orbTex.needsUpdate = true; orb.material.color.set(fast ? 0x9fd0ff : 0xffc98a); $('gear').textContent = fast ? '切換成慢速漂浮' : '切換成高速飛行'; }
+function drawGear() { $('gear').textContent = fast ? '切換成慢速漂浮' : '切換成高速飛行'; }
 drawGear(); $('gear').onclick = e => { sound.start(ui.music.checked); setGear(!fast); e.currentTarget.blur(); };
-// 選星球的按鈕：小星球加一圈環
-const pick = new THREE.Mesh(new THREE.SphereGeometry(.013, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffc98a, transparent: true, opacity: .75, depthWrite: false, toneMapped: false })); { const t = new THREE.Mesh(new THREE.TorusGeometry(.022, .0016, 8, 40).rotateX(1.25), pick.material); t.renderOrder = 10; pick.add(t); } pick.position.set(-.13, -.44, -.77); pick.rotation.x = -.45; pick.renderOrder = 10; rig.add(pick);
-const pickLab = (() => { const c = document.createElement('canvas'); c.width = 512; c.height = 96; const g = c.getContext('2d'); g.font = '600 46px "Noto Sans TC","Microsoft JhengHei",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#f3dcbc'; g.fillText('選星球', 256, 50); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const m = new THREE.Mesh(orbLab.geometry, new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false })); m.position.set(0, -.055, 0); m.renderOrder = 10; pick.add(m); return m; })();
-const BTN = [{ o: orb, act: () => setGear(!fast) }, { o: pick, act: () => toggleDock() }];
 
-// ---------- 小星球選單：抓住一顆、往自己拉近就出發 ----------
-let dockOn = false, dockA = 0; const DR = .042, slots = planets.minis.map((_, i) => { const a = (i - 4) * .165; return new V3(Math.sin(a) * .86, -.22 - .02 * Math.cos((i - 4) * .6), -Math.cos(a) * .86); });
-const dockLab = planets.minis.map((g, i) => { const c = document.createElement('canvas'); c.width = 256; c.height = 72; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const m = new THREE.Mesh(new THREE.PlaneGeometry(.105, .0295), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false })); m.renderOrder = 11; const x = c.getContext('2d'); x.font = '600 42px "Noto Sans TC","Microsoft JhengHei",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = 'rgba(8,10,16,.62)'; x.beginPath(); x.roundRect(38, 6, 180, 60, 30); x.fill(); x.fillStyle = '#f6e7cf'; x.fillText(PLANETS[i].name, 128, 38); g.position.copy(slots[i]); m.position.copy(slots[i]).add(T1.set(0, -.072, 0)); m.lookAt(0, m.position.y, 0); rig.add(g, m); return m; });
-function toggleDock(v = !dockOn) { if (trip) return; dockOn = v; if (v) say('抓住小星球，往自己拉近就出發', 3.5); }
-function tickDock(dt) {
-  dockA += ((dockOn ? 1 : 0) - dockA) * (1 - Math.exp(-dt * 7)); const show = dockA > .01;
-  planets.minis.forEach((g, i) => {
-    g.visible = dockLab[i].visible = show; if (!show) { g.position.copy(slots[i]); return; } const h = hands.find(h => h.carry === i), hot = h || hands.some(h => h.mini === i), u = g.userData.ball.material.uniforms, me = PLANETS[i] === here;
-    if (h) { h.carryT += dt; camera.getWorldPosition(T1).applyMatrix4(G.uInv.value); const d = T1.distanceTo(h.p); h.carryR ??= d; T2.copy(h.d).multiplyScalar(h === mouse ? .8 : .15).add(h.p).applyMatrix4(ring.matrixWorld); rig.worldToLocal(T2); if (h !== mouse && h.carryT > .15 && (h.carryR - d > .07)) { h.carry = -1; h.buzz(.7, 120); goTo(PLANETS[i]); } } else T2.copy(slots[i]);
-    g.position.lerp(T2, 1 - Math.exp(-dt * (h ? 14 : 6))); g.rotation.y += dt * (hot ? .9 : .25); g.scale.setScalar(DR * dockA * (g.userData.s = (g.userData.s || 1) + ((hot ? 1.3 : 1) - (g.userData.s || 1)) * (1 - Math.exp(-dt * 10)))); u.uA.value = dockA * (me ? .45 : 1); u.uHi.value += ((hot ? 1 : 0) - u.uHi.value) * (1 - Math.exp(-dt * 10)); if (g.userData.ring) g.userData.ring.material.opacity = u.uA.value; dockLab[i].material.opacity = dockA * (me ? .5 : hot ? 1 : .8);
-  });
-}
+// ---------- 自轉：方向依真實情況（金星、天王星是反著轉），速度為了觀賞而加快 ----------
+const SPIN = [['自然', 0, '自轉恢復自然'], ['1 分鐘', 60, '自轉：1 分鐘一圈'], ['20 秒', 20, '自轉：20 秒一圈']]; let spin = 0, spinA = 0, spinV = 0;
+function setSpin(i) { if (i === spin) return; spin = i; say(SPIN[i][2]); drawSpin(); }
+function drawSpin() { [...$('spin').children].forEach((b, i) => b.classList.toggle('on', i === spin)); }
+$('spin').append(...SPIN.map(([n], i) => { const b = document.createElement('button'); b.textContent = i ? n + '一圈' : n; b.onclick = () => { setSpin(i); b.blur(); }; return b; })); drawSpin();
+function tickSpin(dt) { const T = SPIN[spin][1], v = T ? 6.283185 / T * (/venus|uranus/.test(here.id) ? -1 : 1) : 0; spinV += (v - spinV) * (1 - Math.exp(-dt * 1.2)); if (!T && Math.abs(spinV) < 1e-4) spinV = 0; spinA = (spinA + spinV * dt) % 6.283185; G.uSp.value = spinA / 6.283185; }
+
 
 // ---------- 星際航行：原本的星球遠去 → 星光從兩側流過 → 新星球由小變大 ----------
 const streaks = (() => { const n = 180, R = rng(21), p = new Float32Array(n * 6), e = new Float32Array(n * 2); for (let i = 0; i < n; i++) { const a = R() * 6.28, r = 16 + 46 * Math.sqrt(R()), z = R() * 300; for (const k of [0, 1]) { p.set([Math.cos(a) * r, Math.sin(a) * r, z], (i * 2 + k) * 3); e[i * 2 + k] = k; } }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('e', new THREE.BufferAttribute(e, 1)); const m = new THREE.LineSegments(g, new THREE.ShaderMaterial({ uniforms: { uW: { value: 0 }, uS: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'attribute float e; uniform float uW,uS; varying float vA; void main(){ vec3 p=position; float z=mod(p.z+uW,300.)-150.; vA=uS*(1.-abs(z)/150.)*(1.-e*.9); p.z=z-e*(2.+16.*uS); gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.); }', fragmentShader: 'varying float vA; void main(){ gl_FragColor=vec4(vec3(.72,.84,1.)*vA,1.); }' })); m.frustumCulled = false; m.visible = false; m.renderOrder = 8; ring.add(m); return m; })();
-function goTo(p) { if (trip) return; if (p === here) { say('你就在' + p.name); return; } if (fast) { fast = false; drawGear(); } dockOn = false; trip = { to: p, t: 0, s: 0 }; say('前往' + p.name, 3); streaks.quaternion.setFromUnitVectors(T1.set(0, 0, -1), here.T); }
+function goTo(p) { if (trip) return; if (p === here) { say('你就在' + p.name); return; } if (fast) { fast = false; drawGear(); } planets.prefetch(p); trip = { to: p, t: 0, s: 0 }; say('前往' + p.name, 3); streaks.quaternion.setFromUnitVectors(T1.set(0, 0, -1), here.T); }
 function tickTrip(dt) {
   const ez = x => x * x * (3 - 2 * x); planets.tickBake();
   if (trip) { trip.t += dt; trip.s += dt;
     if (trip.st === undefined) { zoom = Math.pow(1 - ez(Math.min(1, trip.s / 2.2)), 2); tripA = ez(Math.min(1, trip.s / 1.6)); if (trip.s >= 2.2) { skyB.premultiply(Q1.setFromAxisAngle(here.A, -theta)); dress(trip.to); skyB.premultiply(Q1.setFromAxisAngle(here.A, theta)); trip.st = 1; trip.s = 0; } }
-    else if (trip.st === 1) { zoom = 0; tripA = 1; if (trip.s > 1.4 && !planets.busy()) { trip.st = 2; trip.s = 0; } }
+    else if (trip.st === 1) { zoom = 0; tripA = 1; if (trip.s > 1.4 && !planets.busy()) { trip.st = 2; trip.s = 0; } else if (trip.s > 5 && !trip.told) { trip.told = 1; say('正在載入' + here.name + '的畫面…', 6); } }
     else { const x = Math.min(1, trip.s / 3); zoom = 1 - Math.pow(1 - x, 3); tripA = 1 - ez(Math.min(1, trip.s / 2)); if (x >= 1) { tell(here); trip = null; tripA = 0; zoom = 1; } }
   } else if (planets.busy()) zoom = 0; else zoom += (1 - zoom) * (1 - Math.exp(-dt * 3));
   const u = streaks.material.uniforms; streaks.visible = tripA > .01; u.uS.value = tripA * (ui.comfort.checked ? .35 : .6); u.uW.value += dt * tripA * (ui.comfort.checked ? 45 : 80);
@@ -298,42 +289,77 @@ const skyB = new THREE.Quaternion();
 const ringQ = ring.quaternion, ringQi = ringQ.clone().invert();
 function travel(dt) {
   gear = clamp(gear + (fast ? 1 : -1) * dt / (ui.comfort.checked ? 9 : 5), 0, 1); const e = gear * gear * (3 - 2 * gear);
-  speed = SLOW * Math.pow(FAST / SLOW, e); tickTrip(dt); tickDock(dt); G.uTravel.value.addScaledVector(here.T, speed * dt); G.uLift.value = 34 * e; G.uCalm.value = 1 - e;
+  speed = SLOW * Math.pow(FAST / SLOW, e); tickTrip(dt); tickNear(dt); tickSpin(dt); place(here); const kz = zoom * nearS; G.uTravel.value.addScaledVector(here.T, speed * dt); G.uLift.value = 34 * e; G.uCalm.value = 1 - e;
   theta += dt * (speed / ORBIT + (shade < .5 ? deg(1) * (1 - e) : 0));                       // 慢速時若停在土星影子裡，光線會自己慢慢回來
-  SUN.copy(SUN0).applyAxisAngle(here.A, -theta); sunObj.s.position.copy(SUN).multiplyScalar(5000); sunObj.u.uA.value = 1 - tripA; G.uShow.value = zoom * zoom; G.uPR.value = Math.max(1, here.R * zoom); G.uTh.value = theta / 6.2832;
+  SUN.copy(SUN0).applyAxisAngle(here.A, -theta); sunObj.s.position.copy(SUN).multiplyScalar(5000); sunObj.u.uA.value = 1 - tripA; G.uShow.value = zoom * zoom; G.uPR.value = Math.max(1, here.R * kz); G.uPC.value.copy(here.Cv); G.uSat.value.copy(here.Cv).normalize(); G.uTh.value = theta / 6.2832;
   sky.quaternion.copy(ringQ).multiply(Q1.setFromAxisAngle(here.A, -theta)).multiply(skyB).multiply(ringQi).multiply(skyQ);
-  saturn.position.y = sheet.position.y = SAT.y - G.uLift.value;
-  const isSat = here.id === 'saturn'; saturn.visible = sheet.visible = isSat && zoom > .002; saturn.scale.setScalar(SAT_R * Math.max(zoom, .001)); sheet.scale.setScalar(Math.max(zoom, .001)); planets.update(theta, zoom, G.uLift.value);
-  if (here.rocks) here.rocks.forEach((r, i) => { const a = crag[i].geometry.attributes, h = G.uTime.value * r.w; a.iPS.array.set([r.p[0], r.p[1] - G.uLift.value, r.p[2], r.s * zoom]); a.iQ.array.set([Math.sin(h) * .3, Math.sin(h) * .95, 0, Math.cos(h)]); a.iPS.needsUpdate = a.iQ.needsUpdate = true; });
+  if (here.id === 'saturn') { T1.copy(here.Cv).setY(0).normalize(); satQ.setFromAxisAngle(T2.set(-T1.z, 0, T1.x), -deg(17) * farE()); satQi.copy(satQ).invert(); saturn.position.copy(here.Cv); saturn.position.y -= G.uLift.value; sheet.position.copy(saturn.position); saturn.quaternion.copy(satQ); sheet.quaternion.copy(satQ); G.uSunL.value.copy(SUN).applyQuaternion(satQi); G.uCamL.value.copy(saturn.position).multiplyScalar(-1 / Math.max(1, SAT_R * kz)).applyQuaternion(satQi); }   // 拉遠時星環稍微張開
+  const isSat = here.id === 'saturn'; saturn.visible = sheet.visible = isSat && zoom > .002; saturn.scale.setScalar(SAT_R * Math.max(kz, .001)); sheet.scale.setScalar(Math.max(kz, .001)); planets.update(theta, kz, G.uLift.value, zoom, spinA);
+  if (here.rocks) here.rocks.forEach((r, i) => { const a = crag[i].geometry.attributes, h = G.uTime.value * r.w; a.iPS.array.set([r.p[0], r.p[1] - G.uLift.value, r.p[2], r.s * kz]); a.iQ.array.set([Math.sin(h) * .3, Math.sin(h) * .95, 0, Math.cos(h)]); a.iPS.needsUpdate = a.iQ.needsUpdate = true; });
   if (here.station) { station.scale.setScalar(Math.max(.001, zoom)); station.userData.l.position.copy(SUN); station.userData.l.intensity = 3.2 * shade; station.rotation.z = .12 + .05 * Math.sin(G.uTime.value * .05); }
-  T1.copy(here.C).multiplyScalar(-1 / G.uPR.value); const t = -T1.dot(SUN); shade = t > 0 ? THREE.MathUtils.smoothstep(T1.addScaledVector(SUN, t).length(), .95, 1.04) : 1; sunObj.u.uG.value += (shade - sunObj.u.uG.value) * (1 - Math.exp(-dt * 6));
+  T1.copy(here.Cv).multiplyScalar(-1 / G.uPR.value); const t = -T1.dot(SUN); shade = t > 0 ? THREE.MathUtils.smoothstep(T1.addScaledVector(SUN, t).length(), .95, 1.04) : 1; sunObj.u.uG.value += (shade - sunObj.u.uG.value) * (1 - Math.exp(-dt * 6));
   G.uGlow.value = .12 + .88 * THREE.MathUtils.smoothstep(-G.uSat.value.dot(SUN), -.8, .7);    // 土星朝向我們的那面有多亮
   renderer.toneMappingExposure += (1.05 + .75 * (1 - shade) - renderer.toneMappingExposure) * (1 - Math.exp(-dt * .8));
-  orb.scale.setScalar(1 + .10 * Math.sin(G.uTime.value * 1.3) + (hands.some(h => h.orb === 1) ? .35 : 0)); sound.speed(Math.max(e, tripA));
-  [orbLab, pickLab].forEach((l, i) => { const show = hands.some(h => h.orb === i + 1) || G.uTime.value < 25 ? 1 : 0; l.material.opacity += (show - l.material.opacity) * (1 - Math.exp(-dt * 4)); const o = BTN[i].o.material; o.opacity += ((show || dockOn ? .75 : .16) - o.opacity) * (1 - Math.exp(-dt * 3)); });   // 沒指著時淡到幾乎看不見 pick.scale.setScalar(hands.some(h => h.orb === 2) ? 1.35 : 1); pick.children[0].rotation.y += dt * .4; orbDot.scale.setScalar(.5 + 1.1 * gear);
+  sound.speed(Math.max(e, tripA));
 }
 
-const ringQInv = new THREE.Quaternion(), prev = {}; let shipYaw = 0, shipPitch = 0, bothPinch = 0;
+const ringQInv = new THREE.Quaternion(), prev = {}; let shipYaw = 0, shipPitch = 0, bothPinch = 0, span = null;
 function updateHands(dt, fr) {
   const inXR = renderer.xr.isPresenting;
   for (const h of hands) {
-    if (h === mouse) { h.on = !inXR; if (inXR) continue; aimMouse(); }
-    else { if (!h.on || !inXR) { h.on = h.on && inXR; continue; } bareHand(h, fr); h.obj.updateWorldMatrix(true, false); M4b.multiplyMatrices(G.uInv.value, h.obj.matrixWorld).decompose(h.p, h.q, S1); h.d.set(0, 0, -1).applyQuaternion(h.q); }
-    if (h.lp) h.pv.lerp(T1.copy(h.p).sub(h.lp).divideScalar(Math.max(dt, .004)), .5); else h.pv.set(0, 0, 0); h.lp = (h.lp || new V3()).copy(h.p);
-    const was = h.orb * 10 + h.mini; if (h === mouse && (!ptrIn || dragging)) { h.orb = 0; h.mini = -1; } else pickFor(h);
-    if ((h.orb || h.mini >= 0) && was !== h.orb * 10 + h.mini) h.buzz(.08, 12);
-    if (h.ray) { h.ray.scale.z = 1.2; h.ray.material.opacity = dockOn || h.orb ? .9 : .14; }
+    if (!h.on || !inXR) { h.on = h.on && inXR; h.btn = null; continue; } bareHand(h, fr); h.obj.updateWorldMatrix(true, false); M4b.multiplyMatrices(G.uInv.value, h.obj.matrixWorld).decompose(h.p, h.q, S1); h.d.set(0, 0, -1).applyQuaternion(h.q);
   }
-  const empty = hands.slice(0, 2).every(h => h.on && h.src?.hand && h.trig && !h.orb && h.carry < 0 && h.mini < 0); bothPinch = empty ? bothPinch + dt : 0; if (bothPinch > 1.5) { bothPinch = -99; recenter(); }
+  const empty = hands.every(h => h.on && h.src?.hand && h.trig && !h.onMenu); if (empty && !trip) { const d = Math.max(.04, hands[0].p.distanceTo(hands[1].p)); span ??= { d, n: near, on: false }; if (Math.abs(d - span.d) > .04 && !span.on) { span.on = true; span.d = d; } if (span.on) { bothPinch = 0; setNear(span.n * (d / span.d) ** 1.6); } else bothPinch += dt; } else { span = null; bothPinch = 0; } if (bothPinch > 1.5) { bothPinch = -99; recenter(); }
 }
 const dz = v => Math.abs(v) < .15 ? 0 : (v - Math.sign(v) * .15) / .85;
 function readSticks(dt) {
   let yaw = 0, pit = 0, thr = 0; const s = renderer.xr.getSession();
   if (s) for (const src of s.inputSources) { const g = src.gamepad; if (!g || src.hand) continue; const x = dz(g.axes[2] ?? 0), y = dz(g.axes[3] ?? 0), h = src.handedness;
     if (h === 'right') thr -= y; else { yaw += x; pit -= y; }
-    for (const [b, f] of [[3, h === 'right' ? toggleStat : toggleFrame], [4, recenter], [5, toggleDock]]) { const d = !!g.buttons[b]?.pressed; if (d && !prev[h + b]) f(undefined); prev[h + b] = d; } }
-  yaw += keys.has('KeyD') - keys.has('KeyA'); pit += keys.has('KeyQ') - keys.has('KeyZ'); if (thr > .5) setGear(true); else if (thr < -.5) setGear(false);
+    for (const [b, f] of [[3, h === 'right' ? toggleStat : () => {}], [4, recenter], [5, toggleMenu]]) { const d = !!g.buttons[b]?.pressed; if (d && !prev[h + b]) f(undefined); prev[h + b] = d; } }
+  yaw += keys.has('KeyD') - keys.has('KeyA'); pit += keys.has('KeyQ') - keys.has('KeyZ'); thr += keys.has('KeyW') - keys.has('KeyS'); if (thr && !trip) setNear(near * Math.exp(clamp(thr, -1, 1) * dt * (ui.comfort.checked ? .6 : 1)));
   const c = ui.comfort.checked, k = c ? .22 : .5; shipYaw -= clamp(yaw, -1, 1) * k * dt; shipPitch = clamp(shipPitch + clamp(pit, -1, 1) * k * dt, -1.2, 1.2);
+}
+
+// ---------- 左手選單（只在 VR）：浮在左手上方、面向使用者；右手指標線指著按鈕，扣扳機或捏合 ----------
+const MW = 800, MH = 880, MS = .23 / MW, menu = { on: true, shown: false, a: 0, btns: [], g: new THREE.Group(), sig: '', next: 0, off: false, idle: 0 };
+{ const B = (x, y, w, h, o) => menu.btns.push({ x, y, w, h, ...o });
+  PLANETS.forEach((p, i) => B(24 + i % 5 * 152, 146 + Math.floor(i / 5) * 158, 144, 150, { p, text: () => p.name, lit: () => p === here, act: () => goTo(p) }));
+  SPIN.forEach((s, i) => B(140 + i * 216, 474, 204, 84, { text: () => s[0], lit: () => spin === i, act: () => setSpin(i) }));
+  [['慢速漂浮', false], ['高速繞行', true]].forEach(([t, f], i) => B(140 + i * 324, 570, 312, 84, { text: () => t, lit: () => fast === f, act: () => setGear(f) }));
+  [['－ 拉遠', -1], ['拉近 ＋', 1]].forEach(([t, s], i) => B(140 + i * 324, 666, 312, 84, { text: () => t, lit: () => false, act: () => {}, hold: s }));
+  B(24, 776, 244, 80, { text: () => '對準視線', lit: () => false, act: () => { calAt = performance.now() + 3000; lastCount = 0; } });
+  B(278, 776, 244, 80, { text: () => '音樂：' + (ui.music.checked ? '開' : '關'), lit: () => false, act: () => { ui.music.checked = !ui.music.checked; ui.music.onchange(); } });
+  B(532, 776, 244, 80, { text: () => '收起', lit: () => false, act: () => { const L = hands.find(h => h.side === 'left'); if (L?.src?.hand) { menu.off = true; say('左手掌心再次朝向自己，選單就會出現', 3, 1); } else { menu.on = false; say('按左手把 Y 鍵可再打開選單', 3, 1); } } });
+  const c = menu.c = document.createElement('canvas'); c.width = MW; c.height = MH; const t = menu.t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const flat = o => new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false, depthWrite: false, ...o }), px = (o, x, y, z) => o.position.set((x - MW / 2) * MS, (MH / 2 - y) * MS, z); menu.px = px;
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(MW * MS, MH * MS), flat({ map: t })); board.renderOrder = 10; menu.hot = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), flat({ color: 0xffd9a0, opacity: .22 })); menu.hot.renderOrder = 10.5; menu.dot = new THREE.Mesh(new THREE.CircleGeometry(.0028, 20), flat({ color: 0xffffff })); menu.dot.renderOrder = 12; menu.g.add(board, menu.hot, menu.dot);
+  planets.minis.forEach((o, i) => { const b = menu.btns[i]; px(o, b.x + b.w / 2, b.y + 60, .014); o.scale.setScalar(.0118); menu.g.add(o); });
+  menu.g.visible = false; scene.add(menu.g);
+}
+function toggleMenu() { menu.on = !menu.on; menu.off = false; menu.idle = 0; }
+function drawMenu(now) {   // 內容有變才重畫，最快每 0.12 秒一次
+  const text = msg.s || here.fact, sig = [here.id, spin, fast, ui.music.checked, text].join('|'); if (sig === menu.sig || now < menu.next) return; menu.sig = sig; menu.next = now + 120;
+  const g = menu.c.getContext('2d'), F = s => g.font = `600 ${s}px "Noto Sans TC","Microsoft JhengHei",sans-serif`, fit = (s, x, y, size, w) => { F(size); const k = g.measureText(s).width; if (k > w) F(Math.floor(size * w / k)); g.fillText(s, x, y); };
+  g.clearRect(0, 0, MW, MH); g.fillStyle = 'rgba(10,13,18,.92)'; g.beginPath(); g.roundRect(2, 2, MW - 4, MH - 4, 36); g.fill(); g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = '#f0e6d6'; fit('現在位置：' + here.name, 30, 48, 42, 740); g.fillStyle = '#a9b4c0'; fit(text, 30, 102, 32, 740);
+  g.fillStyle = '#a9b4c0'; [['自轉', 516], ['飛行', 612], ['遠近', 708]].forEach(([s, y]) => fit(s, 32, y, 36, 100)); g.textAlign = 'center';
+  for (const b of menu.btns) { const lit = b.lit(); g.fillStyle = lit ? '#e3c9a0' : '#222a33'; g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 18); g.fill(); if (b.p) { g.fillStyle = '#0b0e13'; g.beginPath(); g.roundRect(b.x + 8, b.y + 8, b.w - 16, 104, 12); g.fill(); } g.fillStyle = lit ? '#1a140a' : '#dfe8f1'; fit(b.text(), b.x + b.w / 2, b.p ? b.y + 131 : b.y + b.h / 2 + 2, b.p ? 32 : 36, b.w - 14); }
+  menu.t.needsUpdate = true;
+}
+const mq = new THREE.Quaternion(), mUp = new V3(), mHead = new V3(), mPos = new V3(), mInv = new THREE.Matrix4();
+function tickMenu(dt) {
+  const inXR = renderer.xr.isPresenting, L = inXR && hands.find(h => h.on && h.side === 'left'), R = inXR && hands.find(h => h.on && h.side === 'right'); let want = false;
+  if (L) { if (L.src.hand) { const face = L.palm > (menu.shown ? .30 : .60); if (!face) menu.off = false; want = (face || (menu.shown && !!R?.over)) && !menu.off; } else { menu.idle = R?.over || calAt ? 0 : menu.idle + dt; if (menu.on && menu.idle > 10) { menu.on = false; if (!menu.told) { menu.told = true; say('選單已收起，按左手把 Y 鍵打開', 4, 1); } } want = menu.on; } }   // 手把：10 秒沒用到就自動收起，不擋住星球
+  const fresh = menu.a < .02; menu.shown = want; menu.a += ((want ? 1 : 0) - menu.a) * (1 - Math.exp(-dt * 12)); menu.g.visible = menu.a > .02;
+  for (const h of hands) if (h.ray) h.ray.visible = h === R && menu.g.visible; for (const h of hands) { h.over = false; if (h !== R || !want) h.btn = null; }
+  if (!menu.g.visible) return;
+  if (L) { mUp.set(0, 1, 0).applyQuaternion(rig.quaternion); camera.getWorldPosition(mHead); if (L.src.hand) mPos.copy(L.wrist); else L.obj.getWorldPosition(mPos); mPos.addScaledVector(mUp, .165); if (fresh) menu.g.position.copy(mPos); else menu.g.position.lerp(mPos, 1 - Math.exp(-dt * 16)); menu.g.up.copy(mUp); mq.copy(menu.g.quaternion); menu.g.lookAt(mHead); if (!fresh) { mPos.set(0, 0, 0); const q = Q2.copy(menu.g.quaternion); menu.g.quaternion.copy(mq).slerp(q, 1 - Math.exp(-dt * 16)); } }
+  menu.g.scale.setScalar(Math.max(.02, menu.a)); menu.g.updateMatrixWorld(true); drawMenu(performance.now());
+  let hit = null, btn = null;
+  if (R && want) { mInv.copy(menu.g.matrixWorld).invert(); const o = R.obj.getWorldPosition(T1).applyMatrix4(mInv), d = T2.set(0, 0, -1).applyQuaternion(R.obj.getWorldQuaternion(Q2)).transformDirection(mInv), t = -o.z / d.z; if (o.z > 0 && t > 0) { const x = (o.x + d.x * t) / MS + MW / 2, y = MH / 2 - (o.y + d.y * t) / MS; if (x > -20 && y > -20 && x < MW + 20 && y < MH + 20) { hit = [x, y, t * menu.g.scale.x]; btn = menu.btns.find(b => x > b.x - 5 && x < b.x + b.w + 5 && y > b.y - 5 && y < b.y + b.h + 5) || null; } }
+    R.over = !!hit; if (btn && btn !== R.btn) R.buzz(.1, 12); R.btn = btn; R.ray.scale.z = hit ? hit[2] : .6; R.ray.material.opacity = hit ? .9 : .3; if (btn?.hold && R.trig && R.onMenu && !trip) setNear(near * Math.exp(btn.hold * dt * .7)); }
+  menu.dot.visible = !!hit; if (hit) menu.px(menu.dot, hit[0], hit[1], .002); menu.hot.visible = !!btn; if (btn) { menu.px(menu.hot, btn.x + btn.w / 2, btn.y + btn.h / 2, .001); menu.hot.scale.set(btn.w * MS, btn.h * MS, 1); }
+  planets.minis.forEach((o, i) => { const u = o.userData.ball.material.uniforms, hot = menu.btns[i] === btn; o.rotation.y += dt * (hot ? 1.2 : .25); u.uA.value = 1; u.uHi.value += ((hot ? 1 : 0) - u.uHi.value) * (1 - Math.exp(-dt * 10)); if (o.userData.ring) o.userData.ring.material.opacity = 1; });
 }
 
 // ---------- 進入 VR ----------
@@ -348,7 +374,7 @@ let xr = null, noLayers = false; const b = ui.enterVR;
       const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: [...(noLayers ? [] : ['layers']), 'hand-tracking', 'local-floor'] }); opened = s;
       renderer.xr.setFramebufferScaleFactor(1.2); await renderer.xr.setSession(s); xr = s; b.textContent = '離開 VR'; setLevel(ui.quality.value === 'auto' ? 0 : +ui.quality.value); fps.warm = 4;
       if (s.supportedFrameRates?.includes?.(72)) s.updateTargetFrameRate(72).catch(() => {}); else if (s.supportedFrameRates && [...s.supportedFrameRates].includes(72)) s.updateTargetFrameRate(72).catch(() => {});
-      calibrated = false; rig.position.set(0, 0, 0); applyRecline(); if (ui.autoCal.checked) calAt = performance.now() + 3000; lastCount = 0;
+      calibrated = false; rig.position.set(0, 0, 0); applyRecline(); if (ui.autoCal.checked) calAt = performance.now() + 3000; lastCount = 0; menu.on = true; menu.idle = 0;
       s.addEventListener('end', () => { xr = null; cube = null; b.textContent = '進入 VR'; calibrated = false; calAt = 0; rig.position.set(0, 0, 0); applyRecline(); camera.position.set(0, 0, 0); });
       setupSkyLayer(s);
     } catch (e) { console.error(e); opened?.end?.().catch(() => {}); if (opened && !noLayers) { noLayers = true; b.textContent = '請再按一次進入 VR'; } else b.textContent = '無法進入 VR：' + e.message; }
@@ -361,14 +387,14 @@ addEventListener('resize', () => { if (renderer.xr.isPresenting) return; camera.
 const fps = { n: 0, t: 0, now: 0, min: 0, worst: 0, low: 0, warm: 4 }; let last = performance.now();
 function update(dt, fr) {
   const now = performance.now(); G.uTime.value += dt;
-  if (calAt) { if (now > calAt) { calAt = 0; recenter(); } else { const c = Math.ceil((calAt - now) / 1000); if (c !== lastCount) { lastCount = c; say(`放鬆，看向舒服的方向…${c}`, 1.2); } } }
+  if (calAt) { if (now > calAt) { calAt = 0; recenter(); } else { const c = Math.ceil((calAt - now) / 1000); if (c !== lastCount) { lastCount = c; say(`放鬆，看向舒服的方向…${c}`, 1.2, 1); } } }
   readSticks(dt); universe.quaternion.setFromEuler(new THREE.Euler(shipPitch, shipYaw, 0, 'YXZ')).invert();
   if (!renderer.xr.isPresenting) camera.rotation.set(look.pitch, look.yaw, 0, 'YXZ');
   scene.updateMatrixWorld(); G.uInv.value.copy(ring.matrixWorld).invert(); ring.getWorldQuaternion(ringQInv).invert();
   travel(dt);
-  updateHands(dt, fr);
+  updateHands(dt, fr); tickMenu(dt);
   if (sound.ctx) { sound.tick(); sound.listener(camera.matrixWorld); }
-  if (now > toastEnd) toast.m.visible = false; if (now > infoEnd) info.m.visible = false;
+  if (now > toastEnd) toast.m.visible = false; if (msg.s && now > msg.end) { msg.s = ''; $('msg').textContent = ''; }
 }
 function countFps(dt) {
   fps.n++; fps.t += dt; fps.worst = Math.max(fps.worst, dt); if (fps.t < 1) return; fps.now = fps.n / fps.t; fps.min = 1 / fps.worst; fps.n = fps.t = fps.worst = 0; if (fps.warm > 0) fps.warm--;
@@ -381,4 +407,4 @@ renderer.setAnimationLoop((_, fr) => {
   update(dt, fr); tickSky(fr); renderer.render(scene, camera); countFps(raw);
 });
 dress(here); $('planets').append(...PLANETS.map(p => { const b = document.createElement('button'); b.textContent = p.name; b.dataset.p = p.id; b.className = p === here ? 'on' : ''; b.onclick = () => { sound.start(ui.music.checked); goTo(p); b.blur(); }; return b; }));
-window.__ring = { PLANETS, planets, goTo, toggleDock, get here() { return here; }, get trip() { return trip; }, get zoom() { return zoom; }, get dockOn() { return dockOn; }, BTN, hands, mouse, renderer, scene, camera, ring, G, look, update, fps, setLevel, sound, THREE, setGear, get speed() { return speed; }, get theta() { return theta; }, set theta(v) { theta = v; }, get shade() { return shade; }, set gear(v) { gear = v; }, get cube() { return cube; }, set sky(v) { showSky = v; } };
+window.__ring = { PLANETS, planets, goTo, menu, setSpin, get spin() { return spin; }, get spinA() { return spinA; }, set spinA(v) { spinA = v; }, get here() { return here; }, get trip() { return trip; }, get zoom() { return zoom; }, get near() { return near; }, set near(v) { near = nearS = v; }, setNear, hands, renderer, scene, camera, ring, G, look, update, fps, setLevel, sound, THREE, setGear, get speed() { return speed; }, get theta() { return theta; }, set theta(v) { theta = v; }, get shade() { return shade; }, set gear(v) { gear = v; }, get cube() { return cube; }, set sky(v) { showSky = v; } };

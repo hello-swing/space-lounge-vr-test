@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>【測試版】星際躺椅 · 九大行星</title>
-<meta name="description" content="躺著造訪九大行星，慢速漂浮，或高速繞著星球飛行。">
+<title>【測試版】星際躺椅 · 九大行星與月球</title>
+<meta name="description" content="躺著造訪九大行星與月球，可以拉遠拉近，慢速漂浮，或高速繞著星球飛行。">
 <style>
   html,body{margin:0;height:100%;background:#000;color:#dfe8f1;font:15px/1.65 "Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;overflow:hidden}
   canvas{display:block;touch-action:none}
@@ -14,33 +14,36 @@
   button,select{font:inherit;color:inherit;background:#222a33;border:1px solid #3a4550;border-radius:9px;padding:9px 12px;cursor:pointer}
   select{padding:3px 6px} #enterVR{width:100%;margin:10px 0;background:#e3c9a0;color:#1a140a;border:0;font-weight:700} #enterVR:disabled{opacity:.5;cursor:not-allowed}
   #keys,#credit{font-size:12.5px;color:#98a4b1;border-top:1px solid #2b323b;padding-top:8px;margin-top:8px} #keys b{color:#dfe8f1} a{color:#e3c9a0}
-  #gear{width:100%;margin-top:8px} #planets{display:grid;grid-template-columns:repeat(3,1fr);gap:6px} #planets button{padding:6px 4px} #planets .on{background:#e3c9a0;color:#1a140a;border-color:#e3c9a0} #toggle{position:absolute;right:10px;top:10px;padding:0 9px;background:none;border:0;font-size:18px}
+  #gear{width:100%;margin-top:8px} #planets{display:grid;grid-template-columns:repeat(5,1fr);gap:5px} #planets button{padding:6px 0;font-size:14px} #planets .on{background:#e3c9a0;color:#1a140a;border-color:#e3c9a0} #toggle{position:absolute;right:10px;top:10px;padding:0 9px;background:none;border:0;font-size:18px}
   #ui.min{width:auto;padding:8px 42px 8px 14px} #ui.min>:not(#toggle):not(h1){display:none} #ui.min h1{font-size:14px;margin:0} #ui.min #toggle{top:4px}
+  .row{display:flex;align-items:center;gap:8px;margin:9px 0 7px;white-space:nowrap} #spin{flex:1;display:grid;grid-template-columns:2fr 3fr 3fr;gap:5px} #spin button{padding:5px 0;font-size:14px} #spin .on{background:#e3c9a0;color:#1a140a;border-color:#e3c9a0}
+  #msg{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);max-width:80vw;color:#dfe8f1;font-size:15px;text-shadow:0 0 6px #000,0 0 2px #000;pointer-events:none}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
 <body>
 <div id="ui">
   <button id="toggle" title="收合／展開" aria-label="收合／展開">–</button>
-  <h1>九大行星</h1>
+  <h1>九大行星與月球</h1>
   <p>現在在<b id="where"></b>：<span id="fact"></span></p>
   <div id="planets"></div>
   <button id="enterVR" disabled>檢查 VR 支援中…</button>
   <button id="gear">切換成高速飛行</button>
-  <label>躺姿傾角 <input id="recline" type="range" min="0" max="70" value="30"><span id="reclineVal">30°</span></label>
+  <div class="row">自轉 <span id="spin"></span></div>
+  <label>遠 <input id="near" type="range" min="0" max="100" value="68" aria-label="星球遠近"> 近</label>
   <label><input id="autoCal" type="checkbox" checked> 進入 VR 後 3 秒，以當下視線為正前方</label>
   <label><input id="comfort" type="checkbox" checked> 舒適模式（轉向與加速較慢）</label>
-  <label><input id="frame" type="checkbox"> 顯示座艙框（覺得暈時可打開）</label>
   <label><input id="music" type="checkbox" checked> 背景音樂</label>
   <label>畫質 <select id="quality"><option value="auto">自動</option><option value="0">高</option><option value="1">中</option><option value="2">低</option></select></label>
   <div id="keys">
-    <b>換星球</b>：指著膝前的小星球按鈕（或按 B／Y）叫出九顆小星球，抓住一顆往自己拉近就出發<br>
-    <b>手把</b>：右搖桿往前推＝高速、往後拉＝慢速（或指著膝前的光球扣扳機）· 左搖桿轉向 · A／X 對準視線 · 按下右搖桿顯示格數 · 按下左搖桿開關座艙框<br>
-    <b>徒手</b>：指著膝前的光球捏一下切換快慢 · 雙手同時捏住空白處 1.5 秒對準視線<br>
-    <b>電腦</b>：拖曳環顧 · A/D/Q/Z 轉向 · 空白鍵切換快慢 · P 選星球 · 1–9 直接前往 · R 對準 · F 格數 · G 關閉背景圖 · H 座艙框
+    <b>VR 選單</b>：手把模式在左手上方，用右手指標線指著按鈕扣扳機（10 秒沒用會自動收起，按 Y／B 開關）；徒手則把左手掌心朝向自己，用右手指著捏一下<br>
+    <b>手把</b>：右搖桿前後＝拉近、拉遠 · 左搖桿轉向 · A／X 對準視線 · 按下右搖桿顯示格數<br>
+    <b>徒手</b>：雙手捏住空白處，拉開＝拉近、靠攏＝拉遠；捏住不動 1.5 秒＝對準視線<br>
+    <b>電腦</b>：拖曳環顧 · 滾輪或 W/S 遠近 · T 自轉 · 空白鍵切換快慢 · 1–9 直接前往、0 到月球 · A/D/Q/Z 轉向 · R 對準 · F 格數 · G 關閉背景圖
   </div>
-  <div id="credit">土星與星環貼圖：<a href="https://www.solarsystemscope.com/textures/">Solar System Scope</a>（<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>，經縮放）。星空：<a href="https://science.nasa.gov/svs/deep-star-maps-2020/">NASA/Goddard Space Flight Center Scientific Visualization Studio</a>，Gaia DR2: ESA/Gaia/DPAC，經調色與重新投影。其他八顆星球的表面由程式依真實特徵繪製，不是實拍圖；衛星與太陽依真實視角大小呈現；高速模式與星際航行為了觀賞而加快。</div>
+  <div id="credit">水星、金星、地球、月球、火星、木星、土星與星環的圖：<a href="https://www.solarsystemscope.com/textures/">Solar System Scope</a>（<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>，經調色、切塊、縮放，並推估地形起伏）。星空：<a href="https://science.nasa.gov/svs/deep-star-maps-2020/">NASA/Goddard Space Flight Center Scientific Visualization Studio</a>，Gaia DR2: ESA/Gaia/DPAC，經調色與重新投影。天王星、海王星、冥王星與其他衛星由程式依真實特徵繪製，不是實拍圖；衛星與太陽依真實視角大小呈現；高速模式、加速自轉與星際航行為了觀賞而加快。</div>
 </div>
-<script type="module" src="main.js?v=19"></script>
+<div id="msg" role="status"></div>
+<script type="module" src="main.js?v=22"></script>
 </body>
 </html>
